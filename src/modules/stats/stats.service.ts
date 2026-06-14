@@ -49,6 +49,25 @@ export class StatsService {
     private readonly cacheService: CacheService,
   ) {}
 
+  /**
+   * Count messages created today (sent + received). When allowedSessions is a
+   * non-empty list, restrict the count to those sessions (per-user scoping).
+   */
+  async getMessagesToday(allowedSessions: string[] | null): Promise<number> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const qb = this.messageRepo
+      .createQueryBuilder('m')
+      .where('m.createdAt >= :todayStart', { todayStart });
+
+    if (allowedSessions && allowedSessions.length > 0) {
+      qb.andWhere('m.sessionId IN (:...ids)', { ids: allowedSessions });
+    }
+
+    return qb.getCount();
+  }
+
   async getOverview(): Promise<OverviewStats> {
     // Get session stats
     const sessions = await this.sessionRepo.find();

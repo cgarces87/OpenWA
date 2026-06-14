@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { RoleProvider, useRole, type UserRole } from './hooks/useRole';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { authApi } from './services/api';
 import './App.css';
 
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -14,6 +15,7 @@ const Sessions = lazy(() => import('./pages/Sessions').then(m => ({ default: m.S
 const Webhooks = lazy(() => import('./pages/Webhooks').then(m => ({ default: m.Webhooks })));
 const Logs = lazy(() => import('./pages/Logs').then(m => ({ default: m.Logs })));
 const ApiKeys = lazy(() => import('./pages/ApiKeys').then(m => ({ default: m.ApiKeys })));
+const Users = lazy(() => import('./pages/Users').then(m => ({ default: m.Users })));
 const MessageTester = lazy(() => import('./pages/MessageTester').then(m => ({ default: m.MessageTester })));
 const Infrastructure = lazy(() => import('./pages/Infrastructure').then(m => ({ default: m.Infrastructure })));
 const Plugins = lazy(() => import('./pages/Plugins'));
@@ -29,59 +31,40 @@ const queryClient = new QueryClient({
 });
 
 function AppContent() {
-  // Initialize from sessionStorage to avoid setState in effect
-  const savedKey = sessionStorage.getItem('openwa_api_key');
-  const [isAuthenticated, setIsAuthenticated] = useState(!!savedKey);
-  const [, setApiKey] = useState(savedKey || '');
-  const { setRole, role } = useRole();
+  // Authenticated if we hold either a user JWT or an API key (fallback path).
+  const hasCredential = !!(sessionStorage.getItem('openwa_token') || sessionStorage.getItem('openwa_api_key'));
+  const [isAuthenticated, setIsAuthenticated] = useState(hasCredential);
+  const { setRole, setAllowedSessions, role } = useRole();
 
-  const handleLogin = async (key: string) => {
-    setApiKey(key);
-    sessionStorage.setItem('openwa_api_key', key);
-
-    // Fetch the role from API
+  // Load the current principal (role + allowed sessions) from /auth/me.
+  const loadMe = useCallback(async () => {
     try {
-      const response = await fetch('/api/auth/validate', {
-        method: 'POST',
-        headers: { 'X-API-Key': key },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setRole(data.role as UserRole);
-      }
+      const me = await authApi.me();
+      setRole(me.role as UserRole);
+      setAllowedSessions(me.allowedSessions ?? null);
     } catch {
-      // Default to viewer if we can't fetch role
-      setRole('viewer');
+      // keep whatever we had; a 401 will surface on the next request
     }
+  }, [setRole, setAllowedSessions]);
 
+  // The Login component already stored the credential in sessionStorage.
+  const handleLogin = () => {
     setIsAuthenticated(true);
+    void loadMe();
   };
 
   const handleLogout = () => {
-    setApiKey('');
-    setIsAuthenticated(false);
-    setRole(null);
+    sessionStorage.removeItem('openwa_token');
     sessionStorage.removeItem('openwa_api_key');
+    setRole(null);
+    setAllowedSessions(null);
+    setIsAuthenticated(false);
   };
 
-  // Re-validate and get role on mount if already authenticated
+  // Refresh principal on mount if already authenticated.
   useEffect(() => {
-    if (!savedKey) return;
-
-    fetch('/api/auth/validate', {
-      method: 'POST',
-      headers: { 'X-API-Key': savedKey },
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (data.valid && data.role) {
-          setRole(data.role as UserRole);
-        }
-      })
-      .catch(() => {
-        // Keep existing role from localStorage if validation fails
-      });
-  }, [savedKey, setRole]);
+    if (hasCredential) void loadMe();
+  }, [hasCredential, loadMe]);
 
   const loadingFallback = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
@@ -103,6 +86,7 @@ function AppContent() {
             <Route path="sessions" element={<Sessions />} />
             <Route path="webhooks" element={<Webhooks />} />
             {role === 'admin' && <Route path="api-keys" element={<ApiKeys />} />}
+            {role === 'admin' && <Route path="users" element={<Users />} />}
             <Route path="logs" element={<Logs />} />
             <Route path="message-tester" element={<MessageTester />} />
             <Route path="infrastructure" element={<Infrastructure />} />

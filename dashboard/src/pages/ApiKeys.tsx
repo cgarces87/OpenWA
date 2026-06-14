@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-table';
 import { Plus, Copy, RefreshCw, Trash2, Eye, EyeOff, Loader2, X, Check, KeyRound, AlertTriangle } from 'lucide-react';
 import type { ApiKey } from '../services/api';
+import { apiKeyApi } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useApiKeysQuery, useCreateApiKeyMutation, useDeleteApiKeyMutation, useRevokeApiKeyMutation } from '../hooks/queries';
 import { PageHeader } from '../components/PageHeader';
@@ -43,6 +44,15 @@ export function ApiKeys() {
   const [confirmAction, setConfirmAction] = useState<{ type: 'delete' | 'revoke'; id: string; name: string } | null>(
     null,
   );
+  const [bootstrapKey, setBootstrapKey] = useState<string | null>(null);
+  const [showBootstrap, setShowBootstrap] = useState(false);
+
+  useEffect(() => {
+    apiKeyApi
+      .getBootstrap()
+      .then(r => setBootstrapKey(r.key))
+      .catch(() => setBootstrapKey(null));
+  }, []);
 
   const windowWidth = useWindowSize();
   const isMobile = windowWidth < 768;
@@ -213,6 +223,37 @@ export function ApiKeys() {
           </button>
         }
       />
+
+      {bootstrapKey && (
+        <div className="bootstrap-key-card">
+          <div className="bootstrap-key-head">
+            <KeyRound size={18} />
+            <div>
+              <h3>{t('apiKeys.bootstrap.title')}</h3>
+              <p>{t('apiKeys.bootstrap.desc')}</p>
+            </div>
+          </div>
+          <div className="bootstrap-key-row">
+            <code className="bootstrap-key-value">
+              {showBootstrap ? bootstrapKey : '•'.repeat(Math.min(bootstrapKey.length, 40))}
+            </code>
+            <button
+              className="icon-btn"
+              onClick={() => setShowBootstrap(v => !v)}
+              title={showBootstrap ? t('apiKeys.bootstrap.hide') : t('apiKeys.bootstrap.reveal')}
+            >
+              {showBootstrap ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+            <button
+              className="icon-btn"
+              onClick={() => copyToClipboard(bootstrapKey, 'bootstrap')}
+              title={t('apiKeys.actions.copy')}
+            >
+              {copied === 'bootstrap' ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showModal && (
         <div

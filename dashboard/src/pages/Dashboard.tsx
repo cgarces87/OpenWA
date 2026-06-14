@@ -2,7 +2,13 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { MessageSquare, Send, Webhook, Activity, ArrowUpRight, ArrowDownRight, Loader2 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { useSessionsQuery, useSessionStatsQuery, useWebhooksQuery, useStopSessionMutation } from '../hooks/queries';
+import {
+  useSessionsQuery,
+  useSessionStatsQuery,
+  useWebhooksQuery,
+  useDashboardCountsQuery,
+  useStopSessionMutation,
+} from '../hooks/queries';
 import { PageHeader } from '../components/PageHeader';
 import './Dashboard.css';
 
@@ -13,6 +19,7 @@ export function Dashboard() {
   const { data: sessions = [], isLoading: loadingSessions, error: sessionsError } = useSessionsQuery();
   const { data: stats } = useSessionStatsQuery();
   const { data: webhooks = [] } = useWebhooksQuery();
+  const { data: counts } = useDashboardCountsQuery();
   const stopMutation = useStopSessionMutation();
   const loading = loadingSessions;
   const error = sessionsError instanceof Error
@@ -38,9 +45,21 @@ export function Dashboard() {
       trend: `+${stats?.ready ?? 0}`,
       trendUp: true,
     },
-    { label: t('dashboard.stats.messagesToday'), value: '—', icon: Send, trend: '0', trendUp: null },
+    {
+      label: t('dashboard.stats.messagesToday'),
+      value: counts?.messagesToday ?? '—',
+      icon: Send,
+      trend: '0',
+      trendUp: null,
+    },
     { label: t('dashboard.stats.webhooksConfigured'), value: webhookCount, icon: Webhook, trend: '0', trendUp: null },
-    { label: t('dashboard.stats.apiCalls'), value: '—', icon: Activity, trend: '0', trendUp: null },
+    {
+      label: t('dashboard.stats.apiCalls'),
+      value: counts?.apiCalls24h ?? '—',
+      icon: Activity,
+      trend: '0',
+      trendUp: null,
+    },
   ];
 
   const formatLastActive = (date?: string) => {

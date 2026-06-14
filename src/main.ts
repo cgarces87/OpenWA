@@ -88,7 +88,11 @@ async function bootstrap() {
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
-          upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null,
+          // Only force HTTPS upgrades when actually served over TLS (e.g. behind
+          // a reverse proxy). Otherwise plain-HTTP access by IP would break: the
+          // browser upgrades same-origin assets/API to https:// and they fail.
+          // Enable by setting FORCE_HTTPS=true once TLS is in front of the app.
+          upgradeInsecureRequests: process.env.FORCE_HTTPS === 'true' ? [] : null,
         },
       },
       hsts: {

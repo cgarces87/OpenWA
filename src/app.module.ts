@@ -2,6 +2,8 @@ import { Module, DynamicModule, Type } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { join } from 'path';
 import configuration from './config/configuration';
 import { SessionModule } from './modules/session/session.module';
 import { MessageModule } from './modules/message/message.module';
@@ -43,6 +45,16 @@ if (process.env.QUEUE_ENABLED === 'true') {
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
+    }),
+
+    // Serve the built dashboard SPA from the same origin (port 2785).
+    // The compiled app lives in /app/dist, so the dashboard build is copied
+    // to /app/public by the Dockerfile (join(__dirname, '..', 'public')).
+    // API routes (global prefix /api, incl. /api/docs) and the socket.io
+    // endpoint are excluded so they reach Nest instead of the SPA fallback.
+    ServeStaticModule.forRoot({
+      rootPath: join(__dirname, '..', 'public'),
+      exclude: ['/api/{*path}', '/socket.io/{*path}'],
     }),
 
     // Main Database (always SQLite - boot config)

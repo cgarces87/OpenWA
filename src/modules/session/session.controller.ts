@@ -5,8 +5,10 @@ import { CreateSessionDto, SessionResponseDto, QRCodeResponseDto } from './dto';
 import { Session } from './entities/session.entity';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
-import { RequireRole } from '../auth/decorators/auth.decorators';
+import { RequireRole, CurrentPrincipal } from '../auth/decorators/auth.decorators';
 import { ApiKeyRole } from '../auth/entities/api-key.entity';
+import { isSessionAllowed } from '../auth/principal';
+import type { Principal } from '../auth/principal';
 
 @ApiTags('sessions')
 @Controller('sessions')
@@ -56,9 +58,14 @@ export class SessionController {
     description: 'List of sessions',
     type: [SessionResponseDto],
   })
-  async findAll(): Promise<SessionResponseDto[]> {
+  async findAll(@CurrentPrincipal() principal?: Principal): Promise<SessionResponseDto[]> {
     const sessions = await this.sessionService.findAll();
-    return sessions.map(s => this.transformSession(s));
+    // Restrict the listing to the caller's allowed sessions (if restricted), so
+    // viewers/operators only see the sessions they were granted.
+    const visible = principal
+      ? sessions.filter(s => isSessionAllowed(principal, s.id))
+      : sessions;
+    return visible.map(s => this.transformSession(s));
   }
 
   @Get(':id')

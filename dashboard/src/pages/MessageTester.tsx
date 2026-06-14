@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Send, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { messageApi } from '../services/api';
@@ -17,14 +18,42 @@ interface ApiResponse {
 
 const messageTypes = ['text', 'image', 'video', 'audio', 'document'] as const;
 
+// Country dialing codes. The recipient field expects the LOCAL number; the
+// selected country's code is prepended to build the WhatsApp chatId.
+const countries = [
+  { code: '57', name: 'Colombia', flag: '🇨🇴' },
+  { code: '52', name: 'México', flag: '🇲🇽' },
+  { code: '54', name: 'Argentina', flag: '🇦🇷' },
+  { code: '51', name: 'Perú', flag: '🇵🇪' },
+  { code: '56', name: 'Chile', flag: '🇨🇱' },
+  { code: '593', name: 'Ecuador', flag: '🇪🇨' },
+  { code: '58', name: 'Venezuela', flag: '🇻🇪' },
+  { code: '591', name: 'Bolivia', flag: '🇧🇴' },
+  { code: '595', name: 'Paraguay', flag: '🇵🇾' },
+  { code: '598', name: 'Uruguay', flag: '🇺🇾' },
+  { code: '55', name: 'Brasil', flag: '🇧🇷' },
+  { code: '507', name: 'Panamá', flag: '🇵🇦' },
+  { code: '506', name: 'Costa Rica', flag: '🇨🇷' },
+  { code: '503', name: 'El Salvador', flag: '🇸🇻' },
+  { code: '502', name: 'Guatemala', flag: '🇬🇹' },
+  { code: '504', name: 'Honduras', flag: '🇭🇳' },
+  { code: '505', name: 'Nicaragua', flag: '🇳🇮' },
+  { code: '1', name: 'EE.UU. / Canadá', flag: '🇺🇸' },
+  { code: '34', name: 'España', flag: '🇪🇸' },
+  { code: '44', name: 'Reino Unido', flag: '🇬🇧' },
+] as const;
+
 export function MessageTester() {
   const { t } = useTranslation();
   useDocumentTitle(t('messageTester.title'));
   const { canWrite } = useRole();
+  const [searchParams] = useSearchParams();
+  const presetSession = searchParams.get('session');
   const { data: allSessions = [], isLoading: loadingSessions } = useSessionsQuery();
   const sessions = allSessions.filter(s => s.status === 'ready');
   const [session, setSession] = useState('');
   const [recipient, setRecipient] = useState('');
+  const [countryCode, setCountryCode] = useState('57');
   const [recipientType, setRecipientType] = useState<'personal' | 'group'>('personal');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [messageType, setMessageType] = useState<typeof messageTypes[number]>('text');
@@ -40,9 +69,11 @@ export function MessageTester() {
 
   useEffect(() => {
     if (sessions.length > 0 && !session) {
-      setSession(sessions[0].id);
+      // Prefer a session passed via ?session= (deep-link from the enroll wizard).
+      const preferred = presetSession && sessions.some(s => s.id === presetSession) ? presetSession : sessions[0].id;
+      setSession(preferred);
     }
-  }, [sessions, session]);
+  }, [sessions, session, presetSession]);
 
   useEffect(() => {
     if (groups.length > 0 && !selectedGroup) {
@@ -59,7 +90,17 @@ export function MessageTester() {
     setIsLoading(true);
     setResponse(null);
 
-    const chatId = recipientType === 'group' ? targetId : targetId.replace(/[^0-9]/g, '') + '@c.us';
+    // Build chatId: for personal recipients prepend the selected country code
+    // to the local number (digits only, leading zeros stripped), unless the
+    // number already includes it.
+    let chatId: string;
+    if (recipientType === 'group') {
+      chatId = targetId;
+    } else {
+      const local = targetId.replace(/[^0-9]/g, '').replace(/^0+/, '');
+      const withCc = local.startsWith(countryCode) ? local : countryCode + local;
+      chatId = withCc + '@c.us';
+    }
 
     try {
       let result;
@@ -158,13 +199,29 @@ export function MessageTester() {
               </>
             ) : (
               <>
-                <input
-                  type="text"
-                  value={recipient}
-                  onChange={e => setRecipient(e.target.value)}
-                  placeholder="+62812345678"
-                />
-                <span className="hint">{t('messageTester.phoneHint')}</span>
+                <div className="phone-input-row">
+                  <select
+                    className="country-select"
+                    value={countryCode}
+                    onChange={e => setCountryCode(e.target.value)}
+                    aria-label={t('messageTester.country')}
+                  >
+                    {countries.map(c => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.name} (+{c.code})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={recipient}
+                    onChange={e => setRecipient(e.target.value)}
+                    placeholder="3001234567"
+                  />
+                </div>
+                <span className="hint">
+                  {t('messageTester.phoneHintCc', { code: countryCode })}
+                </span>
               </>
             )}
           </div>

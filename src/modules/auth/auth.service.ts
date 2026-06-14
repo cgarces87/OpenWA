@@ -76,6 +76,26 @@ export class AuthService implements OnModuleInit {
     this.logger.log('');
   }
 
+  /**
+   * Read the seeded bootstrap admin key written to data/.api-key on first run.
+   * Exposed (admin-only) so operators can recover/copy it from the dashboard
+   * instead of running `docker compose exec ... cat /app/data/.api-key`.
+   * Keys in the DB are stored hashed and cannot be retrieved; this only returns
+   * the plaintext bootstrap key that already lives on disk.
+   */
+  getBootstrapKey(): { key: string | null; exists: boolean } {
+    if (existsSync(API_KEY_FILE)) {
+      try {
+        const key = readFileSync(API_KEY_FILE, 'utf-8').trim();
+        return { key: key || null, exists: !!key };
+      } catch (error) {
+        this.logger.warn(`Failed to read API key file: ${API_KEY_FILE}`, { error: String(error) });
+        return { key: null, exists: false };
+      }
+    }
+    return { key: null, exists: false };
+  }
+
   private async seedApiKey(rawKey: string, name: string, role: ApiKeyRole): Promise<ApiKey> {
     const keyHash = this.hashKey(rawKey);
     const keyPrefix = rawKey.substring(0, 12);

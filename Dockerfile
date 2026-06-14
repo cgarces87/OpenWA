@@ -25,6 +25,23 @@ COPY . .
 # Build the application
 RUN npm run build
 
+# ===== Stage 1b: Dashboard Builder =====
+# Builds the React/Vite dashboard so the API can serve it from the same origin.
+FROM node:22-slim AS dashboard
+
+WORKDIR /dash
+
+# Install dashboard dependencies (cached unless package files change)
+# --legacy-peer-deps: package.json pins vite@^8 while @vitejs/plugin-react@^5
+# only declares peer support up to vite 7. The resolved tree builds fine, so we
+# accept the lagging peer range instead of downgrading.
+COPY dashboard/package*.json ./
+RUN npm ci --legacy-peer-deps
+
+# Copy dashboard source and build the static SPA into /dash/dist
+COPY dashboard/ ./
+RUN npm run build
+
 # ===== Stage 2: Production =====
 FROM node:22-slim AS production
 
@@ -68,6 +85,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy built application from builder stage
 COPY --from=builder /app/dist ./dist
+
+# Copy built dashboard SPA (served at / by ServeStaticModule -> /app/public)
+COPY --from=dashboard /dash/dist ./public
 
 # Create data directories with proper permissions
 RUN mkdir -p ./data/sessions ./data/media && \

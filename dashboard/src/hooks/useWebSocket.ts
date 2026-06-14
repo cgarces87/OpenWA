@@ -36,28 +36,28 @@ export function useWebSocket(events: WebSocketEvents = {}) {
   const connect = useCallback(() => {
     if (socketRef.current?.connected) return;
 
-    // Get API key from sessionStorage (same as api.ts)
+    // Auth: prefer the user JWT, fall back to an API key (same as api.ts)
+    const token = sessionStorage.getItem('openwa_token');
     const apiKey = sessionStorage.getItem('openwa_api_key');
 
-    if (!apiKey) {
-      console.warn('[WebSocket] No API key found, skipping connection');
+    if (!token && !apiKey) {
+      console.warn('[WebSocket] No credential found, skipping connection');
       return;
     }
+
+    const auth: Record<string, string> = token ? { token } : { apiKey: apiKey as string };
+    const extraHeaders: Record<string, string> = token
+      ? { Authorization: `Bearer ${token}` }
+      : { 'X-API-Key': apiKey as string };
 
     socketRef.current = io(`${SOCKET_URL}/events`, {
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
-      auth: {
-        apiKey,
-      },
-      extraHeaders: {
-        'X-API-Key': apiKey,
-      },
-      query: {
-        apiKey,
-      },
+      auth,
+      extraHeaders,
+      query: auth,
     });
 
     socketRef.current.on('connect', () => {

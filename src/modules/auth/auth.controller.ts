@@ -58,6 +58,14 @@ export class AuthController {
     }));
   }
 
+  @Get('bootstrap-key')
+  @RequireRole(ApiKeyRole.ADMIN)
+  @ApiOperation({ summary: 'Get the seeded bootstrap admin key from data/.api-key (admin only)' })
+  @ApiResponse({ status: 200, description: 'Bootstrap key (or null if not present)' })
+  getBootstrapKey(): { key: string | null; exists: boolean } {
+    return this.authService.getBootstrapKey();
+  }
+
   @Get(':id')
   @RequireRole(ApiKeyRole.ADMIN)
   @ApiOperation({ summary: 'Get API key details (admin only)' })

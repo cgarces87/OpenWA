@@ -53,6 +53,24 @@ export interface ApiKey {
   apiKey?: string; // Only returned on creation
 }
 
+export interface DashUser {
+  id: string;
+  username: string;
+  role: 'admin' | 'operator' | 'viewer';
+  allowedSessions?: string[];
+  isActive: boolean;
+  lastLoginAt?: string;
+  createdAt: string;
+}
+
+export interface AuthMe {
+  type: 'user' | 'apikey';
+  id: string;
+  username?: string;
+  role: 'admin' | 'operator' | 'viewer';
+  allowedSessions: string[] | null;
+}
+
 export interface AuditLog {
   id: string;
   action: string;
@@ -148,12 +166,20 @@ export interface Settings {
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
 
-  // Get API key from sessionStorage for authentication
+  // Auth: prefer the dashboard user JWT; fall back to a raw API key (the
+  // optional "login with API key" path / legacy integrations).
+  const token = sessionStorage.getItem('openwa_token');
   const apiKey = sessionStorage.getItem('openwa_api_key');
+
+  const authHeaders: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : apiKey
+      ? { 'X-API-Key': apiKey }
+      : {};
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
-    ...(apiKey ? { 'X-API-Key': apiKey } : {}),
+    ...authHeaders,
     ...options.headers,
   };
 
@@ -223,6 +249,7 @@ export const webhookApi = {
 
 export const apiKeyApi = {
   list: () => request<ApiKey[]>('/auth/api-keys'),
+  getBootstrap: () => request<{ key: string | null; exists: boolean }>('/auth/api-keys/bootstrap-key'),
   get: (id: string) => request<ApiKey>(`/auth/api-keys/${id}`),
   create: (data: {
     name: string;
@@ -242,6 +269,30 @@ export const apiKeyApi = {
     }),
   delete: (id: string) => request<void>(`/auth/api-keys/${id}`, { method: 'DELETE' }),
   revoke: (id: string) => request<ApiKey>(`/auth/api-keys/${id}/revoke`, { method: 'POST' }),
+};
+
+// =============================================================================
+// Auth (username/password) & Users API
+// =============================================================================
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    request<{ token: string; user: { id: string; username: string; role: string; allowedSessions: string[] | null } }>(
+      '/auth/login',
+      { method: 'POST', body: JSON.stringify({ username, password }) },
+    ),
+  me: () => request<AuthMe>('/auth/me'),
+};
+
+export const userApi = {
+  list: () => request<DashUser[]>('/auth/users'),
+  create: (data: { username: string; password: string; role: string; allowedSessions?: string[] }) =>
+    request<DashUser>('/auth/users', { method: 'POST', body: JSON.stringify(data) }),
+  update: (
+    id: string,
+    data: { password?: string; role?: string; allowedSessions?: string[]; isActive?: boolean },
+  ) => request<DashUser>(`/auth/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: string) => request<void>(`/auth/users/${id}`, { method: 'DELETE' }),
 };
 
 // =============================================================================
@@ -290,6 +341,14 @@ export const messageApi = {
       method: 'POST',
       body: JSON.stringify({ chatId, url, filename }),
     }),
+};
+
+// =============================================================================
+// Dashboard stats API
+// =============================================================================
+
+export const statsApi = {
+  dashboard: () => request<{ messagesToday: number; apiCalls24h: number }>('/stats/dashboard'),
 };
 
 // =============================================================================

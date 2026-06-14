@@ -11,6 +11,11 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     return (saved as UserRole) || null;
   });
 
+  const [allowedSessions, setAllowedSessionsState] = useState<string[] | null>(() => {
+    const saved = localStorage.getItem('openwa_allowed_sessions');
+    return saved ? (JSON.parse(saved) as string[]) : null;
+  });
+
   const setRole = useCallback((newRole: UserRole | null) => {
     setRoleState(newRole);
     if (newRole) {
@@ -20,9 +25,20 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setAllowedSessions = useCallback((sessions: string[] | null) => {
+    setAllowedSessionsState(sessions);
+    if (sessions && sessions.length > 0) {
+      localStorage.setItem('openwa_allowed_sessions', JSON.stringify(sessions));
+    } else {
+      localStorage.removeItem('openwa_allowed_sessions');
+    }
+  }, []);
+
   const value: RoleContextType = {
     role,
     setRole,
+    allowedSessions,
+    setAllowedSessions,
     isAdmin: role === 'admin',
     isOperator: role === 'operator',
     isViewer: role === 'viewer',

@@ -7,6 +7,7 @@ import { useToast } from '../components/Toast';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
+import { EnrollWizard } from '../components/EnrollWizard';
 import './Sessions.css';
 
 export function Sessions() {
@@ -17,9 +18,7 @@ export function Sessions() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newSessionName, setNewSessionName] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [showEnroll, setShowEnroll] = useState(false);
   const [qrData, setQrData] = useState<{ sessionId: string; sessionName: string; qrCode: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -89,24 +88,6 @@ export function Sessions() {
       if (qrRefreshInterval.current) clearInterval(qrRefreshInterval.current);
     };
   }, [qrData, fetchQR]);
-
-  const handleCreate = async () => {
-    if (!newSessionName.trim()) return;
-    try {
-      setCreating(true);
-      const newSession = await sessionApi.create(newSessionName);
-      setSessions([...sessions, newSession]);
-      setNewSessionName('');
-      setShowCreateModal(false);
-      toast.success(t('sessions.create.successTitle'), t('sessions.create.successDesc', { name: newSession.name }));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : t('sessions.create.errorDefault');
-      setError(msg);
-      toast.error(t('sessions.create.errorTitle'), msg);
-    } finally {
-      setCreating(false);
-    }
-  };
 
   const handleDelete = async (id: string) => {
     const session = sessions.find(s => s.id === id);
@@ -210,7 +191,7 @@ export function Sessions() {
         subtitle={t('sessions.subtitle')}
         actions={
           canWrite && (
-            <button className="btn-primary" onClick={() => setShowCreateModal(true)}>
+            <button className="btn-primary" onClick={() => setShowEnroll(true)}>
               <Plus size={18} />
               {t('sessions.newSession')}
             </button>
@@ -254,64 +235,13 @@ export function Sessions() {
         </div>
       )}
 
-      {showCreateModal && (
-        <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t('sessions.create.title')}</h2>
-              <button className="btn-icon" onClick={() => setShowCreateModal(false)}>
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <label>{t('sessions.create.label')}</label>
-              <input
-                type="text"
-                placeholder={t('sessions.create.placeholder')}
-                value={newSessionName}
-                onChange={e => {
-                  const value = e.target.value.toLowerCase().replace(/\s+/g, '-');
-                  setNewSessionName(value);
-                }}
-                onKeyDown={e => e.key === 'Enter' && handleCreate()}
-              />
-              <p className="input-hint">
-                <Trans i18nKey="sessions.create.hint" components={{ code: <code /> }} />
-              </p>
-              {newSessionName && !/^[a-z0-9-]+$/.test(newSessionName) && (
-                <p className="input-error">{t('sessions.create.invalidChars')}</p>
-              )}
-              {newSessionName && newSessionName.length > 50 && (
-                <p className="input-error">{t('sessions.create.tooLong', { length: newSessionName.length })}</p>
-              )}
-              {newSessionName &&
-                /^[a-z0-9-]+$/.test(newSessionName) &&
-                newSessionName.length <= 50 &&
-                sessions.some(s => s.name === newSessionName) && (
-                  <p className="input-error">{t('sessions.create.duplicate')}</p>
-                )}
-            </div>
-            <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => setShowCreateModal(false)}>
-                {t('common.cancel')}
-              </button>
-              <button
-                className="btn-primary"
-                onClick={handleCreate}
-                disabled={
-                  creating ||
-                  !newSessionName.trim() ||
-                  !/^[a-z0-9-]+$/.test(newSessionName) ||
-                  newSessionName.length > 50 ||
-                  sessions.some(s => s.name === newSessionName)
-                }
-              >
-                {creating ? <Loader2 className="animate-spin" size={16} /> : t('common.create')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <EnrollWizard
+        open={showEnroll}
+        existingNames={sessions.map(s => s.name)}
+        onClose={() => setShowEnroll(false)}
+        onCreated={s => setSessions(prev => [...prev, s])}
+        onConnected={fetchSessions}
+      />
 
       {qrData && (
         <div className="modal-overlay" onClick={() => setQrData(null)}>
@@ -473,31 +403,51 @@ export function Sessions() {
               )}
 
               <div className="card-actions">
-                <button className="btn-action" onClick={() => setSelectedSession(session)}>
-                  <Eye size={16} />
-                  {t('sessions.actions.view')}
+                <button
+                  className="btn-icon-action"
+                  onClick={() => setSelectedSession(session)}
+                  title={t('sessions.actions.view')}
+                  aria-label={t('sessions.actions.view')}
+                >
+                  <Eye size={18} />
                 </button>
                 {canWrite &&
                 (session.status === 'created' || session.status === 'idle' || session.status === 'disconnected') ? (
-                  <button className="btn-action" onClick={() => handleStart(session.id)}>
-                    <Play size={16} />
-                    {t('sessions.actions.start')}
+                  <button
+                    className="btn-icon-action"
+                    onClick={() => handleStart(session.id)}
+                    title={t('sessions.actions.start')}
+                    aria-label={t('sessions.actions.start')}
+                  >
+                    <Play size={18} />
                   </button>
                 ) : canWrite && ['ready', 'initializing', 'connecting', 'qr_ready'].includes(session.status) ? (
-                  <button className="btn-action" onClick={() => handleStop(session.id)}>
-                    <Square size={16} />
-                    {t('sessions.actions.stop')}
+                  <button
+                    className="btn-icon-action"
+                    onClick={() => handleStop(session.id)}
+                    title={t('sessions.actions.stop')}
+                    aria-label={t('sessions.actions.stop')}
+                  >
+                    <Square size={18} />
                   </button>
                 ) : canWrite ? (
-                  <button className="btn-action" onClick={() => handleStart(session.id)}>
-                    <RefreshCw size={16} />
-                    {t('sessions.actions.reconnect')}
+                  <button
+                    className="btn-icon-action"
+                    onClick={() => handleStart(session.id)}
+                    title={t('sessions.actions.reconnect')}
+                    aria-label={t('sessions.actions.reconnect')}
+                  >
+                    <RefreshCw size={18} />
                   </button>
                 ) : null}
                 {canWrite && (
-                  <button className="btn-action danger" onClick={() => setDeleteConfirmId(session.id)}>
-                    <Trash2 size={16} />
-                    {t('sessions.actions.delete')}
+                  <button
+                    className="btn-icon-action danger"
+                    onClick={() => setDeleteConfirmId(session.id)}
+                    title={t('sessions.actions.delete')}
+                    aria-label={t('sessions.actions.delete')}
+                  >
+                    <Trash2 size={18} />
                   </button>
                 )}
               </div>

@@ -1,3 +1,18 @@
+.phone-input-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.phone-input-row .country-select {
+  flex: 0 0 auto;
+  max-width: 46%;
+}
+
+.phone-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .message-tester {
   padding: 2rem;
   width: 100%;

@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import { Client, LocalAuth, MessageMedia } from 'whatsapp-web.js';
 import * as qrcode from 'qrcode';
 import * as path from 'path';
+import * as fs from 'fs';
 import {
   IWhatsAppEngine,
   EngineStatus,
@@ -64,6 +65,31 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   private readonly logger = createLogger('WhatsAppWebJsAdapter');
 
+  /**
+   * Delete leftover Chromium singleton lock files (SingletonLock/Cookie/Socket)
+   * from this session's LocalAuth profile dir. They are recreated by Chromium on
+   * launch; a stale one from an unclean shutdown blocks startup across container
+   * recreates / reboots.
+   */
+  private cleanupSingletonLocks(): void {
+    try {
+      const profileDir = path.join(
+        path.resolve(this.config.sessionDataPath),
+        `session-${this.config.sessionId}`,
+      );
+      for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+        const target = path.join(profileDir, name);
+        // lstat (not exists) so we also catch broken/dangling symlinks
+        if (fs.lstatSync(target, { throwIfNoEntry: false })) {
+          fs.rmSync(target, { force: true });
+          this.logger.log(`Removed stale Chromium lock: ${name}`);
+        }
+      }
+    } catch (error) {
+      this.logger.warn('Failed to clean Chromium singleton locks', String(error));
+    }
+  }
+
   async initialize(callbacks: EngineEventCallbacks): Promise<void> {
     this.callbacks = callbacks;
     this.setStatus(EngineStatus.INITIALIZING);
@@ -87,6 +113,14 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
           `Using proxy: ${this.config.proxy.type}://${this.config.proxy.url.replace(/:[^:@]*@/, ':***@')}`,
         );
       }
+
+      // Remove stale Chromium singleton locks left in the session profile when
+      // the previous container/process didn't shut down cleanly. Otherwise the
+      // new Chromium refuses to launch ("profile appears to be in use by another
+      // Chromium process on another computer") and the session ends up FAILED on
+      // every restart. Safe to delete here: no Chromium is running for this
+      // session yet.
+      this.cleanupSingletonLocks();
 
       this.client = new Client({
         authStrategy: new LocalAuth({
@@ -269,9 +303,34 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     return this.pushName;
   }
 
+  /**
+   * Resolve an individual chatId to the WhatsApp-canonical id before sending.
+   * Newer WhatsApp Web uses LID addressing; sending to a raw `<number>@c.us`
+   * that the account hasn't mapped yet throws "No LID for user". Calling
+   * getNumberId() populates that mapping and returns the correct id (@c.us or
+   * @lid). Groups / already-resolved ids pass through unchanged.
+   */
+  private async resolveChatId(chatId: string): Promise<string> {
+    if (!chatId.endsWith('@c.us')) {
+      return chatId; // groups (@g.us), @lid, @newsletter, etc.
+    }
+    const number = chatId.replace(/@c\.us$/, '');
+    try {
+      const numberId = await this.client!.getNumberId(number);
+      if (numberId?._serialized) {
+        return numberId._serialized;
+      }
+      this.logger.warn(`Number not registered on WhatsApp: ${number}`);
+    } catch (error) {
+      this.logger.warn(`getNumberId failed for ${number}`, String(error));
+    }
+    return chatId; // fall back to the original id
+  }
+
   async sendTextMessage(chatId: string, text: string): Promise<MessageResult> {
     this.ensureReady();
-    const msg = await this.client!.sendMessage(chatId, text);
+    const resolvedId = await this.resolveChatId(chatId);
+    const msg = await this.client!.sendMessage(resolvedId, text);
     return {
       id: msg.id._serialized,
       timestamp: msg.timestamp,
@@ -297,6 +356,8 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
   private async sendMediaMessage(chatId: string, media: MediaInput): Promise<MessageResult> {
     this.ensureReady();
 
+    const resolvedId = await this.resolveChatId(chatId);
+
     let messageMedia: MessageMedia;
 
     if (typeof media.data === 'string') {
@@ -312,7 +373,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       messageMedia = new MessageMedia(media.mimetype, media.data.toString('base64'), media.filename);
     }
 
-    const msg = await this.client!.sendMessage(chatId, messageMedia, {
+    const msg = await this.client!.sendMessage(resolvedId, messageMedia, {
       caption: media.caption,
     });
 

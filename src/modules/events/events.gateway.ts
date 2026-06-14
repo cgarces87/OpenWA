@@ -11,6 +11,8 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
+import { JwtService } from '../auth/jwt.service';
+import { UserService } from '../auth/user.service';
 import type {
   WSClientMessage,
   WSSubscribeRequest,
@@ -35,35 +37,61 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
 
   private logger = new Logger('EventsGateway');
 
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly jwtService: JwtService,
+    private readonly userService: UserService,
+  ) {}
 
   afterInit() {
     this.logger.log('WebSocket Gateway initialized');
   }
 
   async handleConnection(client: Socket) {
-    // Extract API key from header or query param
-    const apiKey = (client.handshake.headers['x-api-key'] as string) || (client.handshake.query.apiKey as string);
-
-    if (!apiKey) {
-      this.logger.warn(`Client ${client.id} rejected: No API key provided`);
-      client.emit('message', this.createError('UNAUTHORIZED', 'API key required'));
-      client.disconnect();
-      return;
-    }
+    const handshake = client.handshake;
+    const apiKey = (handshake.headers['x-api-key'] as string) || (handshake.query.apiKey as string);
+    const bearer = (handshake.headers['authorization'] as string)?.replace(/^Bearer\s+/i, '');
+    const token = (handshake.auth?.token as string) || (handshake.query.token as string) || bearer;
 
     try {
-      const validKey = await this.authService.validateApiKey(apiKey);
-      if (!validKey) {
-        this.logger.warn(`Client ${client.id} rejected: Invalid API key`);
-        client.emit('message', this.createError('UNAUTHORIZED', 'Invalid API key'));
-        client.disconnect();
-        return;
+      // Dashboard user JWT
+      if (token) {
+        const payload = this.jwtService.verify(token);
+        if (payload) {
+          const user = await this.userService.findById(payload.sub);
+          if (user && user.isActive) {
+            (client.data as { principal: unknown }).principal = {
+              type: 'user',
+              id: user.id,
+              role: user.role,
+              allowedSessions: user.allowedSessions,
+            };
+            this.logger.log(`Client connected: ${client.id} (user: ${user.username})`);
+            return;
+          }
+        }
       }
 
-      // Store API key info on socket for later use
-      (client.data as { apiKey: unknown }).apiKey = validKey;
-      this.logger.log(`Client connected: ${client.id} (key: ${validKey.name})`);
+      // API key (header/query or Bearer fallback)
+      const key = apiKey || token;
+      if (key) {
+        const validKey = await this.authService.validateApiKey(key);
+        if (validKey) {
+          (client.data as { apiKey: unknown; principal: unknown }).apiKey = validKey;
+          (client.data as { principal: unknown }).principal = {
+            type: 'apikey',
+            id: validKey.id,
+            role: validKey.role,
+            allowedSessions: validKey.allowedSessions,
+          };
+          this.logger.log(`Client connected: ${client.id} (key: ${validKey.name})`);
+          return;
+        }
+      }
+
+      this.logger.warn(`Client ${client.id} rejected: no valid credential`);
+      client.emit('message', this.createError('UNAUTHORIZED', 'Authentication required'));
+      client.disconnect();
     } catch (error) {
       this.logger.warn(`Client ${client.id} rejected: Auth error`, {
         error: error instanceof Error ? error.message : String(error),
